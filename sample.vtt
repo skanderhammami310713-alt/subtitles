@@ -1,0 +1,15 @@
+WEBVTT
+
+NOTE Voice tags (<v Name>) become speaker labels.
+
+00:00.500 --> 00:03.000
+<v Maya>Is the mic on? I can't tell.</v>
+
+00:03.400 --> 00:06.000
+<v Jonah>The little light is green, so yes.
+
+00:06.400 --> 00:09.500
+<v.loud Priya>Then stop whispering and say hello!
+
+00:09.900 --> 00:12.500
+<v Maya>Hello, everyone. Welcome to the show.

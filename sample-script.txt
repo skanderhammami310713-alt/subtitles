@@ -1,0 +1,6 @@
+[Maya] Plain text works too, with no timestamps.
+Each line becomes its own row.
+JONAH: Lines without a label keep the last speaker.
+Press the right arrow or space to move on.
+[Priya] Or hit play and it advances on its own,
+at a pace estimated from the number of words.

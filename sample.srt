@@ -1,0 +1,65 @@
+1
+00:00:01,000 --> 00:00:03,800
+MAYA: Okay, we're rolling. Everybody ready?
+
+2
+00:00:04,200 --> 00:00:06,600
+JONAH: Give me one second, my coffee's still too hot.
+
+3
+00:00:07,000 --> 00:00:10,200
+PRIYA: You said that yesterday. And the day before.
+
+4
+00:00:10,600 --> 00:00:13,400
+JONAH: Consistency is a virtue, Priya.
+
+5
+00:00:13,900 --> 00:00:17,500
+MAYA: Welcome back to Late Night Workshop,
+the show where we build weird things.
+
+6
+00:00:18,000 --> 00:00:21,000
+MAYA: Today we're turning an old radio into a weather station.
+
+7
+00:00:21,500 --> 00:00:24,200
+PRIYA: Which, for the record, was my idea.
+
+8
+00:00:24,600 --> 00:00:27,600
+JONAH: Half your idea. I brought the screwdriver.
+
+9
+00:00:28,000 --> 00:00:31,400
+PRIYA: The screwdriver you borrowed from me.
+
+10
+00:00:31,800 --> 00:00:35,000
+MAYA: Let's start with the antenna before you two start a war.
+
+11
+00:00:35,500 --> 00:00:38,600
+JONAH: Fine. Step one: unscrew the back panel very gently.
+
+12
+00:00:39,000 --> 00:00:42,000
+PRIYA: Gently, Jonah. That means not like last time.
+
+13
+00:00:42,400 --> 00:00:46,400
+JONAH: That was one tiny spark!
+MAYA: It set off the smoke alarm.
+
+14
+00:00:46,800 --> 00:00:50,000
+PRIYA: Okay, panel's off. Look at all this dust.
+
+15
+00:00:50,400 --> 00:00:53,800
+MAYA: Beautiful. We'll take a closer look after the break.
+
+16
+00:00:54,200 --> 00:00:57,400
+JONAH: Don't go anywhere. Seriously, we need the views.

@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtitle Prompter</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#640000">
+<style>
+:root{
+  --bg:#640000;
+  --past:rgba(255,150,150,.40);
+  --future:#ffc0b5;
+  --current:#ffffff;
+  --scale:1;
+  --fs:calc(clamp(26px, 3.4vw, 64px) * var(--scale));
+  --ui:rgba(255,255,255,.10);
+  --ui-line:rgba(255,255,255,.16);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
+body{
+  color:var(--future);
+  font-family:"Circular Std","Nunito","Varela Round","Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+}
+body.idle{cursor:none}
+
+/* ---------- lyrics stage ---------- */
+#stage{
+  position:fixed;inset:0;overflow:hidden;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 16%,#000 82%,transparent 100%);
+          mask-image:linear-gradient(to bottom,transparent 0,#000 16%,#000 82%,transparent 100%);
+}
+#track{
+  position:absolute;top:0;left:0;right:0;
+  margin:0 auto;max-width:1500px;
+  padding:0 max(6vw,24px) 0 clamp(24px,18vw,420px);
+  transition:transform .65s cubic-bezier(.22,.8,.24,1);
+  will-change:transform;
+}
+#track.instant{transition:none}
+.row{
+  padding:calc(var(--fs) * .2) 0;
+  font-size:var(--fs);
+  font-weight:800;
+  line-height:1.1;
+  letter-spacing:-.02em;
+  color:var(--future);
+  cursor:pointer;
+  transition:color .35s ease, opacity .35s ease;
+  position:relative;
+}
+.row .txt{display:block;white-space:pre-line;text-wrap:pretty}
+.row.past{color:var(--past)}
+.row.current{color:var(--current)}
+.row:hover .txt{text-decoration:underline;text-decoration-thickness:.06em;text-underline-offset:.12em;text-decoration-color:rgba(255,255,255,.25)}
+
+/* word-by-word fill while following your voice */
+.row .w{transition:color .18s ease}
+.row.current.listen .w{color:rgba(255,255,255,.48)}
+.row.current.listen .w.said{color:#fff}
+
+.tag{
+  display:flex;width:fit-content;align-items:center;gap:.5em;
+  font-size:max(12px, calc(var(--fs) * .27));
+  font-weight:800;letter-spacing:.09em;text-transform:uppercase;line-height:1;
+  padding:.38em .8em .38em .6em;margin-bottom:.32em;border-radius:999px;
+  color:var(--c);
+  background:color-mix(in srgb, var(--c) 16%, transparent);
+  transition:background .35s, color .35s, opacity .35s;
+}
+.tag::before{content:"";width:.62em;height:.62em;border-radius:50%;background:var(--c);flex:none}
+.row.mine .tag::after{content:"· you";opacity:.75}
+.row.past .tag{opacity:.45}
+.row.current .tag{background:var(--c);color:#3a0000}
+.row.current .tag::before{background:#3a0000}
+
+/* coloured marker beside the current line */
+.row::after{
+  content:"";position:absolute;left:calc(var(--fs) * -.55);top:calc(var(--fs) * .3);bottom:calc(var(--fs) * .3);
+  width:calc(var(--fs) * .1);min-width:4px;border-radius:99px;background:var(--c,#fff);
+  opacity:0;transform:scaleY(.4);transition:opacity .35s, transform .35s;
+}
+.row.current::after{opacity:1;transform:none}
+
+.prog{height:max(3px, calc(var(--fs) * .06));width:min(100%, 9em);margin-top:.28em;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;opacity:0;transition:opacity .3s;font-size:var(--fs);position:relative}
+.prog i{display:block;height:100%;width:0;background:var(--c,#fff);border-radius:inherit}
+.row.current .prog{opacity:1}
+/* "waiting for you" shimmer */
+.row.current.waiting .prog::after{
+  content:"";position:absolute;inset:0;width:30%;border-radius:inherit;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);
+  animation:shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+
+#empty{
+  position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;
+  font-size:clamp(20px,2.4vw,34px);font-weight:800;color:var(--future);
+}
+#empty small{display:block;margin-top:.6em;font-size:.55em;font-weight:600;opacity:.7}
+body.no-cues #empty{display:grid}
+
+/* ---------- top bar ---------- */
+#top{
+  position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:12px;
+  padding:14px 20px;font-size:13px;font-weight:700;color:rgba(255,220,215,.85);
+  background:linear-gradient(rgba(40,0,0,.7),transparent);
+  transition:opacity .4s;z-index:5;
+}
+#title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:32vw}
+.pill{padding:3px 9px;border-radius:99px;background:var(--ui);border:1px solid var(--ui-line);font-size:11px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+#vstatus{display:none;align-items:center;gap:7px}
+body.hold #vstatus{display:inline-flex}
+#vstatus::before{content:"";width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.4)}
+#vstatus.on::before{background:#ff5a5a;box-shadow:0 0 0 0 rgba(255,90,90,.7);animation:pulse 1.4s infinite}
+#vstatus.err{background:#ffd166;color:#3a0000;border-color:#ffd166}
+#vstatus.err::before{background:#3a0000}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(255,90,90,0)}100%{box-shadow:0 0 0 0 rgba(255,90,90,0)}}
+#legend{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#legend span{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);text-transform:uppercase;letter-spacing:.06em;font-size:11px}
+#legend span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
+
+/* what the mic heard */
+#heard{
+  position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:4;
+  max-width:min(900px,90vw);padding:6px 14px;border-radius:99px;
+  background:rgba(30,0,0,.55);color:rgba(255,230,225,.8);font-size:14px;font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;
+  display:none;transition:opacity .4s;
+}
+#heard span{direction:ltr;unicode-bidi:embed}
+body.voice #heard.has{display:block}
+body.idle #heard{opacity:.5}
+
+/* ---------- bottom controls ---------- */
+#hud{
+  position:fixed;left:0;right:0;bottom:0;z-index:5;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:28px 20px 16px;
+  background:linear-gradient(transparent,rgba(35,0,0,.88) 40%);
+  transition:opacity .4s;
+  font-size:13px;color:#fff;
+}
+body.idle #hud, body.idle #top{opacity:0;pointer-events:none}
+.grp{display:flex;align-items:center;gap:6px}
+button,select{
+  font:inherit;font-weight:700;color:#fff;
+  background:var(--ui);border:1px solid var(--ui-line);border-radius:999px;
+  padding:7px 13px;cursor:pointer;line-height:1;height:34px;
+  display:inline-flex;align-items:center;gap:6px;
+}
+button:hover,select:hover{background:rgba(255,255,255,.18)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button.icon{width:34px;padding:0;justify-content:center}
+button.big{width:44px;height:44px;background:#fff;color:#640000;border-color:#fff}
+button.big:hover{background:#ffe3de}
+button svg{width:16px;height:16px;fill:currentColor}
+button.big svg{width:20px;height:20px}
+select option{color:#000}
+.holdonly,.voiceonly{display:none}
+body.hold .holdonly{display:inline-flex}
+body.voice .voiceonly{display:inline-flex}
+#seekwrap{flex:1;min-width:180px;display:flex;align-items:center;gap:10px}
+#seek{flex:1;accent-color:#fff;cursor:pointer}
+#time{font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.85}
+
+/* ---------- modals ---------- */
+.modal{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(20,0,0,.6);backdrop-filter:blur(6px)}
+.modal.open{display:grid}
+.card{
+  width:min(860px,92vw);max-height:86vh;display:flex;flex-direction:column;gap:12px;overflow:auto;
+  background:#3d0000;border:1px solid var(--ui-line);border-radius:18px;padding:20px;color:#fff;
+  box-shadow:0 30px 80px rgba(0,0,0,.45);user-select:text;
+}
+.card h2{margin:0;font-size:20px}
+.card h3{margin:6px 0 0;font-size:15px}
+.card p{margin:0;font-size:13px;opacity:.8;line-height:1.5}
+.card code{background:rgba(255,255,255,.1);padding:1px 6px;border-radius:5px}
+textarea{
+  flex:1;min-height:320px;resize:vertical;width:100%;
+  font:14px/1.5 ui-monospace,Consolas,monospace;color:#fff;background:rgba(0,0,0,.28);
+  border:1px solid var(--ui-line);border-radius:12px;padding:12px;
+}
+.card .actions{display:flex;gap:8px;justify-content:flex-end}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;font-size:14px}
+.keys kbd{font:700 12px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.12);border:1px solid var(--ui-line);border-radius:6px;padding:3px 7px;white-space:nowrap}
+
+#drop{position:fixed;inset:14px;z-index:30;border:3px dashed rgba(255,255,255,.7);border-radius:24px;display:none;place-items:center;font-size:32px;font-weight:800;color:#fff;background:rgba(60,0,0,.75);pointer-events:none}
+body.dragging #drop{display:grid}
+
+#toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:25;padding:10px 18px;border-radius:12px;background:#fff;color:#640000;font-weight:800;font-size:15px;opacity:0;pointer-events:none;transition:opacity .3s}
+#toast.show{opacity:1}
+
+@media (prefers-reduced-motion: reduce){
+  #track{transition:none}
+  .row.current.waiting .prog::after,#vstatus.on::before{animation:none}
+}
+</style>
+</head>
+<body class="no-cues">
+
+<div id="stage"><div id="track"></div></div>
+
+<div id="empty"><div>Drop a .srt, .vtt or .txt file here<small>…or press Paste, or load the sample</small></div></div>
+
+<div id="top">
+  <span id="title">Subtitle Prompter</span>
+  <span id="kind" class="pill">—</span>
+  <span id="vstatus" class="pill">Mic off</span>
+  <div id="legend"></div>
+</div>
+
+<div id="heard"><span></span></div>
+<div id="toast"></div>
+
+<div id="hud">
+  <div class="grp">
+    <button id="btnOpen" title="Open a subtitle file (O)">Open</button>
+    <button id="btnPaste" title="Paste or edit text (E)">Paste / Edit</button>
+    <button id="btnSample" title="Load the built-in sample">Sample</button>
+    <input id="file" type="file" accept=".srt,.vtt,.txt,.lrc,text/plain" hidden>
+  </div>
+  <div class="grp">
+    <button class="icon" id="btnPrev" title="Previous line (←)"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button class="big icon" id="btnPlay" title="Start / pause (Space)"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg></button>
+    <button class="icon" id="btnNext" title="Next line (→)"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  </div>
+  <div class="grp">
+    <select id="mode" title="How lines move on">
+      <option value="voice">Wait for my voice</option>
+      <option value="key">Wait for my key (→)</option>
+      <option value="auto">Auto (timestamps)</option>
+    </select>
+    <select id="me" class="holdonly" title="Which lines are yours (the others run on their own timing)"></select>
+    <select id="lang" class="voiceonly" title="Speech language">
+      <option value="en-US">English (US)</option><option value="en-GB">English (UK)</option>
+      <option value="fr-FR">Français</option><option value="ar-TN">العربية (تونس)</option><option value="ar-SA">العربية</option>
+      <option value="es-ES">Español</option><option value="de-DE">Deutsch</option><option value="it-IT">Italiano</option>
+    </select>
+  </div>
+  <div id="seekwrap">
+    <span id="time">0:00</span>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek">
+    <span id="dur">0:00</span>
+  </div>
+  <div class="grp">
+    <select id="speed" title="Speed ( [ and ] )">
+      <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option>
+      <option value="1" selected>1×</option><option value="1.1">1.1×</option><option value="1.25">1.25×</option>
+      <option value="1.5">1.5×</option><option value="2">2×</option>
+    </select>
+    <button class="icon" id="btnSmaller" title="Smaller text (-)">A−</button>
+    <button class="icon" id="btnBigger" title="Bigger text (+)">A+</button>
+    <button class="icon" id="btnFull" title="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
+    <button class="icon" id="btnHelp" title="Help & shortcuts (?)">?</button>
+  </div>
+</div>
+
+<div class="modal" id="pasteModal">
+  <div class="card">
+    <h2>Paste or edit subtitles</h2>
+    <p>Accepts SRT, WebVTT, LRC or plain text (one line per row). Speakers: <code>NAME: line</code>, <code>[Name] line</code> or VTT <code>&lt;v Name&gt;</code>. In plain text a line without a label keeps the previous speaker.</p>
+    <textarea id="pasteText" spellcheck="false" placeholder="MAYA: First line&#10;JONAH: Second line&#10;…"></textarea>
+    <div class="actions">
+      <button id="pasteCancel">Cancel</button>
+      <button id="pasteOk" style="background:#fff;color:#640000">Use this text</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="helpModal">
+  <div class="card">
+    <h2>How it moves on</h2>
+    <p><b>Wait for my voice</b> — press ▶ and read. Your line waits until you've said it (words light up as you go), then moves on. Pick <b>which speaker you are</b> next to it: the other speakers' lines play on their own timing. Uses the browser's speech recognition (needs Edge or Chrome and an internet connection; allow the microphone when asked).</p>
+    <p><b>Wait for my key</b> — same, but your lines wait for you to press → / Enter / a clicker. No microphone needed.</p>
+    <p><b>Auto</b> — plays on the subtitle timestamps (or an estimated reading pace for plain text).</p>
+    <h3>Shortcuts</h3>
+    <div class="keys">
+      <kbd>Space</kbd><span>Start / pause</span>
+      <kbd>→ ↓ PgDn Enter</kbd><span>Next line (also "I'm done" in the wait modes)</span>
+      <kbd>← ↑ PgUp</kbd><span>Previous line</span>
+      <kbd>Home</kbd><span>Back to the start</span>
+      <kbd>[ ]</kbd><span>Slower / faster</span>
+      <kbd>− +</kbd><span>Smaller / bigger text</span>
+      <kbd>F</kbd><span>Fullscreen</span>
+      <kbd>O</kbd><span>Open a file &nbsp;·&nbsp; drag &amp; drop works too</span>
+      <kbd>E</kbd><span>Paste / edit text &nbsp;·&nbsp; Ctrl+V anywhere loads the clipboard</span>
+      <kbd>Click a line</kbd><span>Jump to it</span>
+    </div>
+    <div class="actions"><button id="helpClose">Close</button></div>
+  </div>
+</div>
+
+<div id="drop">Drop to load</div>
+
+<script>
+"use strict";
+
+/* ===================== sample (made-up dialogue) ===================== */
+const SAMPLE_NAME = "sample.srt";
+const SAMPLE = `1
+00:00:01,000 --> 00:00:03,800
+MAYA: Okay, we're rolling. Everybody ready?
+
+2
+00:00:04,200 --> 00:00:06,600
+JONAH: Give me one second, my coffee's still too hot.
+
+3
+00:00:07,000 --> 00:00:10,200
+PRIYA: You said that yesterday. And the day before.
+
+4
+00:00:10,600 --> 00:00:13,400
+JONAH: Consistency is a virtue, Priya.
+
+5
+00:00:13,900 --> 00:00:17,500
+MAYA: Welcome back to Late Night Workshop,
+the show where we build weird things.
+
+6
+00:00:18,000 --> 00:00:21,000
+MAYA: Today we're turning an old radio into a weather station.
+
+7
+00:00:21,500 --> 00:00:24,200
+PRIYA: Which, for the record, was my idea.
+
+8
+00:00:24,600 --> 00:00:27,600
+JONAH: Half your idea. I brought the screwdriver.
+
+9
+00:00:28,000 --> 00:00:31,400
+PRIYA: The screwdriver you borrowed from me.
+
+10
+00:00:31,800 --> 00:00:35,000
+MAYA: Let's start with the antenna before you two start a war.
+
+11
+00:00:35,500 --> 00:00:38,600
+JONAH: Fine. Step one: unscrew the back panel very gently.
+
+12
+00:00:39,000 --> 00:00:42,000
+PRIYA: Gently, Jonah. That means not like last time.
+
+13
+00:00:42,400 --> 00:00:46,400
+JONAH: That was one tiny spark!
+MAYA: It set off the smoke alarm.
+
+14
+00:00:46,800 --> 00:00:50,000
+PRIYA: Okay, panel's off. Look at all this dust.
+
+15
+00:00:50,400 --> 00:00:53,800
+MAYA: Beautiful. We'll take a closer look after the break.
+
+16
+00:00:54,200 --> 00:00:57,400
+JONAH: Don't go anywhere. Seriously, we need the views.
+`;
+
+/* ===================== parsing ===================== */
+const NAME_CHARS = "A-Za-z\\u00C0-\\u024F\\u0400-\\u04FF\\u0600-\\u06FF0-9";
+const RE_VOICE   = /^\s*<v(?:\.[^\s>]*)*\s+([^>]+)>/i;
+const RE_BRACKET = /^\s*\[([^\]\n]{1,32})\]\s*/;
+const RE_COLON   = new RegExp(`^\\s*(?:-\\s*)?([${NAME_CHARS}][${NAME_CHARS}_.'’ \\-]{0,30}?)\\s*:(?:\\s+|$)`);
+
+function parseTime(s){
+  const m = String(s).trim().replace(",", ".").match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);
+  if(!m) return NaN;
+  return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + parseFloat(m[3]);
+}
+
+function cleanText(t){
+  return t
+    .replace(/\{\\[^}]*\}/g, "")          // ASS-style {\an8}
+    .replace(/<\/?[^>]+>/g, "")           // <i>, </v>, <c.x>, <00:01.000>
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+    .replace(/^\s*-\s+/, "")              // leading dialogue dash
+    .trim();
+}
+
+/** Pull a speaker label off the front of a line. Returns {speaker|null, text}. */
+function extractSpeaker(line){
+  let m;
+  if((m = line.match(RE_VOICE))){
+    return { speaker: m[1].trim(), text: cleanText(line.slice(m[0].length)) };
+  }
+  if((m = line.match(RE_BRACKET)) && !/^\d+:\d/.test(m[1])){
+    return { speaker: m[1].trim(), text: cleanText(line.slice(m[0].length)) };
+  }
+  if((m = line.match(RE_COLON)) && m[1].trim().split(/\s+/).length <= 3 && !/^\d+$/.test(m[1].trim())){
+    return { speaker: m[1].trim(), text: cleanText(line.slice(m[0].length)) };
+  }
+  return { speaker: null, text: cleanText(line) };
+}
+
+/** Split one timed block into rows; a speaker change inside a block starts a new row (time split evenly). */
+function rowsFromBlock(lines, start, end){
+  const segs = [];
+  for(const line of lines){
+    const s = extractSpeaker(line);
+    const last = segs[segs.length - 1];
+    if(s.speaker && (!last || norm(last.speaker) !== norm(s.speaker))){
+      segs.push({ speaker: s.speaker, lines: [] });
+    }else if(!last){
+      segs.push({ speaker: null, lines: [] });
+    }
+    if(s.text) segs[segs.length - 1].lines.push(s.text);
+  }
+  const good = segs.filter(s => s.lines.length);
+  const span = (end - start) / Math.max(good.length, 1);
+  return good.map((s, k) => ({ start: start + k * span, end: start + (k + 1) * span, speaker: s.speaker, text: s.lines.join("\n") }));
+}
+
+const norm = s => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
+
+function parseTimed(text){
+  const cues = [];
+  for(const block of text.split(/\n[ \t]*\n/)){
+    const lines = block.split("\n");
+    const i = lines.findIndex(l => l.includes("-->"));
+    if(i < 0) continue;                               // WEBVTT header, NOTE, STYLE, stray index
+    const [a, b = ""] = lines[i].split("-->");
+    const start = parseTime(a);
+    let end = parseTime(b.trim().split(/\s+/)[0]);
+    if(isNaN(start)) continue;
+    if(isNaN(end) || end <= start) end = start + 2;
+    const body = lines.slice(i + 1).filter(l => l.trim() !== "");
+    cues.push(...rowsFromBlock(body, start, end));
+  }
+  cues.sort((x, y) => x.start - y.start);
+  return { cues, timed: true };
+}
+
+function parseLrc(lines){
+  const items = [];
+  for(const line of lines){
+    const stamps = [...line.matchAll(/\[(\d+:\d+(?:[.:]\d+)?)\]/g)];
+    if(!stamps.length) continue;
+    const body = line.replace(/\[\d+:\d+(?:[.:]\d+)?\]/g, "");
+    for(const st of stamps){
+      const t = parseTime(st[1]);
+      if(!isNaN(t)) items.push({ t, body });
+    }
+  }
+  items.sort((a, b) => a.t - b.t);
+  const cues = [];
+  items.forEach((it, k) => {
+    const next = items[k + 1] ? items[k + 1].t : it.t + estimate(it.body);
+    const s = extractSpeaker(it.body);
+    if(s.text) cues.push({ start: it.t, end: next, speaker: s.speaker, text: s.text });
+  });
+  return { cues, timed: true };
+}
+
+function estimate(text){
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1.6, 0.7 + words / 2.6);             // ~155 wpm reading pace
+}
+
+function parsePlain(text){
+  const lines = text.split("\n");
+  const lrcCount = lines.filter(l => /^\s*\[\d+:\d+(?:[.:]\d+)?\]/.test(l)).length;
+  if(lrcCount >= 2 && lrcCount >= lines.filter(l => l.trim()).length / 2) return parseLrc(lines);
+
+  const cues = [];
+  let speaker = null, t = 0;
+  for(const raw of lines){
+    const line = raw.trim();
+    if(!line) continue;
+    // a label on its own line ("MAYA:" or "[Maya]") sets the speaker for what follows
+    const bare = line.match(new RegExp(`^([${NAME_CHARS}][${NAME_CHARS}_.'’ \\-]{0,30}):$`)) || line.match(/^\[([^\]]{1,32})\]$/);
+    if(bare){ speaker = bare[1].trim(); continue; }
+    const s = extractSpeaker(line);
+    if(s.speaker) speaker = s.speaker;
+    if(!s.text) continue;
+    const d = estimate(s.text);
+    cues.push({ start: t, end: t + d, speaker, text: s.text });
+    t += d + 0.3;
+  }
+  return { cues, timed: false };
+}
+
+function parse(raw){
+  const text = String(raw).replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  return /\d\s*-->\s*\d/.test(text) ? parseTimed(text) : parsePlain(text);
+}
+
+/* ===================== word matching (for voice follow) ===================== */
+const NUMWORDS = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty"];
+const SAME = new Set(["ok|okay", "okay|ok", "alright|allright", "gonna|going", "wanna|want"]);
+
+function normWord(w){
+  w = w.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
+  if(/^\d+$/.test(w) && +w < NUMWORDS.length) w = NUMWORDS[+w];
+  return w;
+}
+function wordsOf(s){ return String(s).split(/[\s\-‐–—\/]+/).map(normWord).filter(Boolean); }
+
+function lev(a, b){
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for(let i = 1; i <= a.length; i++){
+    const cur = [i];
+    for(let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function similar(a, b){
+  if(a === b || SAME.has(a + "|" + b)) return true;
+  const lo = Math.min(a.length, b.length), hi = Math.max(a.length, b.length);
+  if(lo < 3) return false;
+  if(lo >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;   // plurals, -ing, etc.
+  return lev(a, b) <= (hi <= 5 ? 1 : 2);
+}
+/** Walk the spoken words along the line; skips up to 3 missed/misheard line words at a time. */
+function align(L, spoken, base){
+  let pos = base, matched = 0, lastS = -1;
+  for(let i = 0; i < spoken.length && pos < L.length; i++){
+    for(let j = pos; j < Math.min(L.length, pos + 4); j++){
+      if(similar(L[j], spoken[i])){ pos = j + 1; matched++; lastS = i; break; }
+    }
+  }
+  return { pos, matched, lastS };
+}
+
+/* ===================== state ===================== */
+const PALETTE = ["#ffd166", "#7fe3ff", "#b8f28a", "#d9b8ff", "#ffad66", "#73f0c6", "#ff9ecf", "#fff3a3"];
+const $ = s => document.querySelector(s);
+const track = $("#track"), stage = $("#stage");
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem("subprompter." + k); return v === null ? d : v; }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem("subprompter." + k, v); }catch{} }
+};
+
+const S = {
+  cues: [], timed: false, t: 0, playing: false, rate: 1, current: -2, duration: 0,
+  speakers: new Map(), scale: 1,
+  mode: store.get("mode", SR ? "voice" : "key"),     // voice | key | auto
+  me: store.get("me", "*"),                         // "*" = every line is mine
+};
+// voice-follow state
+const V = {
+  rec: null, want: false, results: [], cursor: { ri: 0, wi: 0 }, pendingCursor: null,
+  base: 0, pos: 0, lastS: -1, at: [], heardCount: 0, lastHeardAt: 0, lineT0: 0,
+  lang: store.get("lang", /^(en|fr|ar|es|de|it)/i.test(navigator.language || "") ? navigator.language : "en-US"),
+};
+let rows = [];
+
+function load(raw, name){
+  const { cues, timed } = parse(raw);
+  setPlaying(false);
+  for(const c of cues) c.words = wordsOf(c.text);
+  S.cues = cues; S.timed = timed; S.t = 0; S.current = -2;
+  S.duration = cues.reduce((m, c) => Math.max(m, c.end), 0);
+  S.rawText = raw;
+  S.speakers = new Map();
+  for(const c of cues){
+    if(!c.speaker) continue;
+    const k = norm(c.speaker);
+    if(!S.speakers.has(k)) S.speakers.set(k, { name: c.speaker, color: PALETTE[S.speakers.size % PALETTE.length] });
+  }
+  $("#title").textContent = name || "Untitled";
+  $("#kind").textContent = cues.length ? (timed ? "Timed" : "Plain text") : "—";
+  $("#seek").max = S.duration || 1;
+  $("#dur").textContent = fmt(S.duration);
+  document.body.classList.toggle("no-cues", !cues.length);
+  store.set("text", raw); store.set("name", name || "");
+  renderLegend(); renderMeOptions(); renderRows(); refreshMine(); update(); center(true);
+}
+
+/* ===================== rendering ===================== */
+function speakerColor(name){ return name ? (S.speakers.get(norm(name)) || {}).color : null; }
+
+function renderLegend(){
+  const el = $("#legend"); el.textContent = "";
+  for(const { name, color } of S.speakers.values()){
+    const s = document.createElement("span"); s.textContent = name; s.style.setProperty("--c", color); el.append(s);
+  }
+}
+
+function renderMeOptions(){
+  const sel = $("#me"); sel.textContent = "";
+  sel.append(new Option("I read every line", "*"));
+  for(const [k, { name }] of S.speakers) sel.append(new Option(`I am ${name}`, k));
+  if(S.me !== "*" && !S.speakers.has(S.me)) S.me = "*";
+  sel.value = S.me;
+}
+
+function renderRows(){
+  track.textContent = "";
+  rows = S.cues.map((c, i) => {
+    const r = document.createElement("div");
+    r.className = "row future";
+    const col = speakerColor(c.speaker);
+    if(col) r.style.setProperty("--c", col);
+    if(c.speaker){
+      const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = c.speaker; r.append(tag);
+    }
+    const txt = document.createElement("span"); txt.className = "txt";
+    r._w = []; let cum = 0;
+    for(const part of c.text.split(/(\s+)/)){
+      if(!part) continue;
+      if(/^\s+$/.test(part)){ txt.append(part); continue; }
+      const w = document.createElement("span"); w.className = "w"; w.textContent = part;
+      cum += wordsOf(part).length; r._w.push({ el: w, cum });
+      txt.append(w);
+    }
+    r.append(txt);
+    const prog = document.createElement("div"); prog.className = "prog"; prog.append(document.createElement("i")); r.append(prog);
+    r.addEventListener("click", () => jump(i));
+    track.append(r);
+    return r;
+  });
+}
+
+function isMine(c){ return !!c && (S.me === "*" || norm(c.speaker) === S.me); }
+
+function refreshMine(){
+  rows.forEach((r, i) => {
+    const mine = isMine(S.cues[i]);
+    r.classList.toggle("mine", S.mode !== "auto" && S.me !== "*" && mine);
+    r.classList.toggle("listen", S.mode === "voice" && mine);
+  });
+  markWaiting();
+}
+
+function markWaiting(){
+  rows.forEach((r, i) => r.classList.toggle("waiting", i === S.current && S.mode !== "auto" && S.playing && isMine(S.cues[i])));
+}
+
+function setProg(i, p){
+  const r = rows[i]; if(!r) return;
+  r.querySelector(".prog i").style.width = (Math.min(1, Math.max(0, p)) * 100).toFixed(2) + "%";
+}
+
+function setCurrent(i){
+  if(i === S.current) return;
+  const prev = rows[S.current];
+  if(prev){ setProg(S.current, 0); prev._w.forEach(w => w.el.classList.remove("said")); }
+  rows.forEach((r, k) => {
+    r.classList.toggle("past", k < i);
+    r.classList.toggle("current", k === i);
+    r.classList.toggle("future", k > i);
+  });
+  S.current = i;
+  onLineChange();
+  center(false);
+}
+
+function center(instant){
+  const r = rows[Math.max(S.current, 0)];
+  if(!r) return;
+  // sit a little above centre so more upcoming lines are visible
+  const y = r.offsetTop + r.offsetHeight / 2 - stage.clientHeight * 0.40;
+  if(instant){ track.classList.add("instant"); }
+  track.style.transform = `translateY(${-y}px)`;
+  if(instant){ void track.offsetHeight; track.classList.remove("instant"); }
+}
+
+/* ===================== clock ===================== */
+function indexAt(t){
+  const c = S.cues; let lo = 0, hi = c.length - 1, a = -1;
+  while(lo <= hi){ const m = (lo + hi) >> 1; if(c[m].start <= t + 1e-6){ a = m; lo = m + 1; } else hi = m - 1; }
+  return a;
+}
+
+function fmt(s){
+  s = Math.max(0, s || 0);
+  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  return `${m}:${String(sec).padStart(2, "0")}`;
+}
+
+let seeking = false;
+function updateLabels(){
+  $("#time").textContent = `${fmt(S.t)}  ·  line ${Math.max(S.current + 1, 0)}/${S.cues.length}`;
+  if(!seeking) $("#seek").value = S.t;
+}
+function update(){
+  const i = indexAt(S.t);
+  setCurrent(i);
+  const c = S.cues[i];
+  if(c && S.mode === "auto"){
+    const nextStart = S.cues[i + 1] ? S.cues[i + 1].start : c.end;
+    setProg(i, (S.t - c.start) / Math.max(0.01, nextStart - c.start));
+  }
+  updateLabels();
+}
+
+/** How long a line stays up when it runs on its own (others' lines in the wait modes). */
+function lineDur(i){
+  const c = S.cues[i], n = S.cues[i + 1];
+  const d = S.timed ? (n ? n.start : c.end) - c.start : c.end - c.start;
+  return Math.max(0.8, d);
+}
+
+let lastTs = performance.now();
+function tick(ts){
+  const dt = Math.min(0.25, (ts - lastTs) / 1000); lastTs = ts;
+  if(S.playing){
+    if(S.mode === "auto"){
+      S.t += dt * S.rate;
+      if(S.t >= S.duration){ S.t = S.duration; setPlaying(false); }
+      update();
+    }else holdTick(ts);
+  }
+  requestAnimationFrame(tick);
+}
+
+/** Wait modes: your lines hold for voice/key, other speakers' lines run on their timing. */
+function holdTick(now){
+  const i = S.current, c = S.cues[i];
+  if(!c){ jump(0); return; }
+  if(isMine(c)){
+    if(S.mode === "voice"){
+      const n = c.words.length;
+      setProg(i, n ? V.pos / n : 1);
+      if(!n && now - V.lineT0 > 500) advance();
+      // reached (nearly) the end and then went quiet → done
+      else if(n && V.pos >= Math.max(1, n - (n >= 8 ? 2 : 1)) && now - V.lastHeardAt > 700) finishLine();
+    }
+  }else{
+    const dur = lineDur(i) * 1000 / S.rate;
+    const p = (now - V.lineT0) / dur;
+    setProg(i, p);
+    S.t = c.start + Math.min(1, p) * lineDur(i);
+    updateLabels();
+    if(p >= 1) advance();
+  }
+}
+
+function advance(){
+  if(S.current >= S.cues.length - 1){ setPlaying(false); toast("End of script"); return; }
+  jump(S.current + 1);
+}
+
+function setPlaying(on){
+  if(on && !S.cues.length) on = false;
+  if(on && S.mode === "auto" && S.t >= S.duration - 0.01) S.t = 0;
+  if(on && S.mode !== "auto" && S.current >= S.cues.length - 1 && S.current >= 0 && !isMine(S.cues[S.current])) jump(0);
+  S.playing = on;
+  if(S.mode === "voice"){ on ? startRec() : stopRec(); }
+  if(on && S.mode !== "auto"){
+    if(S.current < 0) jump(0); else onLineChange();
+  }
+  $("#playIcon").innerHTML = on ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+  updateStatus();
+  markWaiting();
+  poke();
+}
+
+function seek(t){ S.t = Math.min(Math.max(0, t), S.duration); update(); }
+function jump(i){ if(!S.cues.length) return; i = Math.min(Math.max(0, i), S.cues.length - 1); seek(S.cues[i].start + 0.001); }
+function next(){ jump(S.current < 0 ? 0 : S.current + 1); }
+function prev(){ jump(S.current - 1); }
+
+function setRate(r){
+  const opts = [...$("#speed").options].map(o => +o.value);
+  r = opts.reduce((a, b) => Math.abs(b - r) < Math.abs(a - r) ? b : a);
+  S.rate = r; $("#speed").value = String(r); store.set("rate", r);
+}
+function stepRate(dir){
+  const opts = [...$("#speed").options].map(o => +o.value);
+  const k = opts.indexOf(S.rate);
+  setRate(opts[Math.min(opts.length - 1, Math.max(0, k + dir))]);
+}
+function setScale(s){
+  S.scale = Math.min(2.2, Math.max(0.5, Math.round(s * 100) / 100));
+  document.documentElement.style.setProperty("--scale", S.scale);
+  store.set("scale", S.scale);
+  requestAnimationFrame(() => center(true));
+}
+
+function setMode(m){
+  if(m === "voice" && !SR){ toast("Voice follow needs Microsoft Edge or Google Chrome"); m = "key"; }
+  setPlaying(false);
+  S.mode = m; store.set("mode", m);
+  $("#mode").value = m;
+  document.body.classList.toggle("hold", m !== "auto");
+  document.body.classList.toggle("voice", m === "voice");
+  refreshMine(); updateStatus();
+}
+
+/* ===================== voice follow ===================== */
+function onLineChange(){
+  V.lineT0 = performance.now(); V.lastHeardAt = V.lineT0;
+  V.base = 0; V.pos = 0; V.lastS = -1; V.heardCount = 0;
+  V.cursor = V.pendingCursor || streamEnd(); V.pendingCursor = null;
+  markWaiting();
+  paintWords();
+  updateLabels();
+}
+
+/** Position just after everything heard so far (so earlier speech doesn't count for the new line). */
+function streamEnd(){
+  const r = V.results;
+  if(!r.length) return { ri: 0, wi: 0 };
+  const last = r[r.length - 1];
+  return last.isFinal ? { ri: r.length, wi: 0 } : { ri: r.length - 1, wi: wordsOf(last.transcript).length };
+}
+
+function streamWords(){
+  const out = [], at = [], raw = [];
+  for(let r = V.cursor.ri; r < V.results.length; r++){
+    const w = wordsOf(V.results[r].transcript);
+    for(let k = r === V.cursor.ri ? V.cursor.wi : 0; k < w.length; k++){ out.push(w[k]); at.push([r, k]); }
+    raw.push(V.results[r].transcript);
+  }
+  return { out, at, raw: raw.join(" ") };
+}
+
+function paintWords(){
+  const r = rows[S.current]; if(!r) return;
+  const on = S.mode === "voice" && isMine(S.cues[S.current]);
+  for(const { el, cum } of r._w) el.classList.toggle("said", on && V.pos > 0 && cum <= V.pos);
+}
+
+function hear(){
+  const c = S.cues[S.current];
+  const h = streamWords();
+  const heardEl = $("#heard");
+  const tail = V.results.slice(-2).map(x => x.transcript).join(" ").trim();
+  heardEl.firstElementChild.textContent = tail ? "🎙 " + tail : "";
+  heardEl.classList.toggle("has", !!tail);
+  if(S.mode !== "voice" || !S.playing || !isMine(c)) return;
+  if(h.out.length !== V.heardCount){ V.heardCount = h.out.length; V.lastHeardAt = performance.now(); }
+  const a = align(c.words, h.out, V.base);
+  if(a.pos > V.pos || a.lastS >= 0){ V.pos = Math.max(V.pos, a.pos); }
+  if(a.lastS >= 0){ V.lastS = a.lastS; V.at = h.at; }
+  paintWords();
+  const n = c.words.length;
+  const lastFinal = V.results.length && V.results[V.results.length - 1].isFinal;
+  if(V.pos >= n) finishLine();
+  else if(lastFinal && V.pos >= Math.ceil(n * 0.75)) finishLine();
+}
+
+function finishLine(){
+  if(V.lastS >= 0 && V.at[V.lastS]){
+    const [r, k] = V.at[V.lastS];
+    V.pendingCursor = { ri: r, wi: k + 1 };          // words said after the line end count for the next line
+  }
+  advance();
+}
+
+function startRec(){
+  if(!SR){ toast("Voice follow needs Microsoft Edge or Google Chrome"); return; }
+  V.want = true;
+  if(V.rec) return;
+  const r = new SR();
+  r.lang = V.lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onstart = () => { V.err = null; updateStatus(); };
+  r.onresult = e => { V.results = Array.from(e.results, x => ({ transcript: x[0].transcript, isFinal: x.isFinal })); hear(); };
+  r.onerror = e => {
+    if(e.error === "no-speech" || e.error === "aborted") return;
+    let msg = {
+      "not-allowed": "Microphone blocked — allow it and press ▶ again",
+      "service-not-allowed": "Speech service blocked — allow the microphone and press ▶ again",
+      "network": "Speech service unreachable — check your internet",
+      "audio-capture": "No microphone found",
+      "language-not-supported": "That language isn't supported here",
+    }[e.error] || ("Mic error: " + e.error);
+    if(location.protocol === "file:" && /allowed/.test(e.error)) msg = "The mic can't be used from a file — start it with the Subtitle Prompter shortcut";
+    V.err = msg; V.want = false; toast(msg);
+    if(S.playing) setPlaying(false); else updateStatus();
+  };
+  r.onend = () => {
+    V.rec = null;
+    if(V.want){
+      // the browser ends sessions now and then — carry on where we were
+      V.base = V.pos; V.results = []; V.cursor = { ri: 0, wi: 0 }; V.pendingCursor = null; V.heardCount = 0;
+      setTimeout(() => { if(V.want && !V.rec) startRec(); }, 120);
+    }
+    updateStatus();
+  };
+  V.rec = r;
+  try{ r.start(); }catch(err){ V.rec = null; V.err = String(err.message || err); updateStatus(); }
+  updateStatus();
+}
+function stopRec(){
+  V.want = false;
+  if(V.rec){ try{ V.rec.abort(); }catch{} }
+  V.results = []; V.cursor = { ri: 0, wi: 0 };
+  $("#heard").classList.remove("has");
+}
+
+function updateStatus(){
+  const el = $("#vstatus");
+  el.classList.remove("on", "err");
+  if(S.mode === "voice"){
+    if(V.err && !S.playing){ el.textContent = V.err; el.classList.add("err"); }
+    else if(S.playing && V.rec){ el.textContent = "Listening"; el.classList.add("on"); }
+    else if(S.playing){ el.textContent = "Starting mic…"; }
+    else el.textContent = "Mic off · press ▶";
+  }else if(S.mode === "key"){
+    el.textContent = S.playing ? "Press → when you finish your line" : "Paused · press ▶";
+  }
+}
+
+let toastTimer;
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+}
+
+/* ===================== UI wiring ===================== */
+let idleTimer;
+function poke(){
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if(S.playing && !document.querySelector(".modal.open")) document.body.classList.add("idle"); }, 2500);
+}
+addEventListener("mousemove", poke);
+
+$("#btnPlay").onclick = () => setPlaying(!S.playing);
+$("#btnNext").onclick = next;
+$("#btnPrev").onclick = prev;
+$("#btnOpen").onclick = () => $("#file").click();
+$("#btnSample").onclick = () => load(SAMPLE, SAMPLE_NAME);
+$("#btnSmaller").onclick = () => setScale(S.scale - 0.1);
+$("#btnBigger").onclick = () => setScale(S.scale + 0.1);
+$("#btnFull").onclick = toggleFull;
+$("#btnHelp").onclick = () => openModal("#helpModal");
+$("#helpClose").onclick = closeModals;
+$("#speed").onchange = e => { setRate(+e.target.value); e.target.blur(); };
+$("#mode").onchange = e => { setMode(e.target.value); e.target.blur(); };
+$("#me").onchange = e => { S.me = e.target.value; store.set("me", S.me); refreshMine(); paintWords(); e.target.blur(); };
+$("#lang").onchange = e => {
+  V.lang = e.target.value; store.set("lang", V.lang); e.target.blur();
+  if(V.rec){ V.rec.abort(); }                         // restarts with the new language
+};
+
+const seekEl = $("#seek");
+seekEl.addEventListener("input", () => { seeking = true; seek(+seekEl.value); });
+seekEl.addEventListener("change", () => { seeking = false; seekEl.blur(); });
+
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  load(await f.text(), f.name); e.target.value = "";
+};
+
+$("#btnPaste").onclick = () => { $("#pasteText").value = S.rawText || ""; openModal("#pasteModal"); $("#pasteText").focus(); };
+$("#pasteCancel").onclick = closeModals;
+$("#pasteOk").onclick = () => { const v = $("#pasteText").value; closeModals(); if(v.trim()) load(v, "Pasted text"); };
+
+function openModal(sel){ closeModals(); setPlaying(false); $(sel).classList.add("open"); }
+function closeModals(){ document.querySelectorAll(".modal.open").forEach(m => m.classList.remove("open")); }
+document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", e => { if(e.target === m) closeModals(); }));
+
+function toggleFull(){
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+}
+
+addEventListener("keydown", e => {
+  if(document.querySelector(".modal.open")){
+    if(e.key === "Escape") closeModals();
+    if(e.key === "Enter" && e.ctrlKey && $("#pasteModal").classList.contains("open")) $("#pasteOk").click();
+    return;
+  }
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.target.tagName === "SELECT") return;
+  const k = e.key;
+  let handled = true;
+  if(k === " " || k === "k") setPlaying(!S.playing);
+  else if(["ArrowRight", "ArrowDown", "PageDown", "Enter", "j"].includes(k)) next();
+  else if(["ArrowLeft", "ArrowUp", "PageUp"].includes(k)) prev();
+  else if(k === "Home") seek(0);
+  else if(k === "End") seek(S.duration);
+  else if(k === "]") stepRate(1);
+  else if(k === "[") stepRate(-1);
+  else if(k === "+" || k === "=") setScale(S.scale + 0.1);
+  else if(k === "-" || k === "_") setScale(S.scale - 0.1);
+  else if(k === "f" || k === "F") toggleFull();
+  else if(k === "o" || k === "O") $("#file").click();
+  else if(k === "e" || k === "E") $("#btnPaste").click();
+  else if(k === "?") openModal("#helpModal");
+  else handled = false;
+  if(handled){ e.preventDefault(); if(document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); poke(); }
+});
+
+// Ctrl+V anywhere (outside the paste box) loads clipboard text
+addEventListener("paste", e => {
+  if(document.querySelector(".modal.open")) return;
+  const v = e.clipboardData && e.clipboardData.getData("text");
+  if(v && v.trim()){ e.preventDefault(); load(v, "Pasted text"); }
+});
+
+// drag & drop
+let dragDepth = 0;
+addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
+addEventListener("dragleave", () => { if(--dragDepth <= 0){ dragDepth = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  const f = e.dataTransfer.files[0];
+  if(f) load(await f.text(), f.name);
+  else { const t = e.dataTransfer.getData("text"); if(t) load(t, "Dropped text"); }
+});
+
+new ResizeObserver(() => center(true)).observe(stage);
+document.fonts && document.fonts.ready.then(() => center(true));
+
+/* ===================== boot ===================== */
+if(![...$("#lang").options].some(o => o.value === V.lang)) $("#lang").append(new Option(V.lang, V.lang));
+$("#lang").value = V.lang;
+setScale(+store.get("scale", 1) || 1);
+setRate(+store.get("rate", 1) || 1);
+const saved = store.get("text", null);
+if(saved && saved.trim()) load(saved, store.get("name", "") || "Last script");
+else load(SAMPLE, SAMPLE_NAME);
+setMode(S.mode);
+requestAnimationFrame(tick);
+
+// when run through the launcher, keep its little local server alive while this window is open
+if(location.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+  setInterval(() => fetch("ping", { cache: "no-store" }).catch(() => {}), 20000);
+}
+
+// hook for automated checks / console use
+window.prompter = { load, parse, align, wordsOf, state: S, voice: V, seek, next, prev, setMode, hear,
+  play: () => setPlaying(true), pause: () => setPlaying(false) };
+</script>
+</body>
+</html>
